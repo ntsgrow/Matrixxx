@@ -1,8 +1,8 @@
-// src/screens/equity_research/EquityValuationTab.cpp
 #include "screens/equity_research/EquityValuationTab.h"
 #include "services/quantlib/QuantLibClient.h"
 #include "ui/theme/Theme.h"
 
+#include <QCoreApplication>
 #include <QEvent>
 #include <QFrame>
 #include <QGroupBox>
@@ -10,24 +10,18 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QLabel>
+#include <QPointer>
 #include <QScrollArea>
 #include <QVBoxLayout>
+#include <cmath>
 
 namespace fincept::screens {
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Construction
-// ─────────────────────────────────────────────────────────────────────────────
 
 EquityValuationTab::EquityValuationTab(QWidget* parent)
     : QWidget(parent)
 {
     build_ui();
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// build_ui
-// ─────────────────────────────────────────────────────────────────────────────
 
 void EquityValuationTab::build_ui() {
     setStyleSheet(QString("background:%1; color:%2;")
@@ -58,10 +52,6 @@ void EquityValuationTab::build_ui() {
     root->addWidget(scroll);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Section builders
-// ─────────────────────────────────────────────────────────────────────────────
-
 void EquityValuationTab::build_dcf_section(QVBoxLayout* parent) {
     auto* box = new QGroupBox(tr("DCF MODEL"));
     box->setStyleSheet(QString(
@@ -73,7 +63,6 @@ void EquityValuationTab::build_dcf_section(QVBoxLayout* parent) {
     auto* hl = new QHBoxLayout(box);
     hl->setSpacing(20);
 
-    // ── Left: inputs ──────────────────────────────────────────────
     auto* left = new QWidget;
     auto* form = new QVBoxLayout(left);
     form->setSpacing(6);
@@ -111,12 +100,12 @@ void EquityValuationTab::build_dcf_section(QVBoxLayout* parent) {
         return spin;
     };
 
-    fcf_input_      = make_spin("FREE CASH FLOW",   -999999, 999999, 0.0,    " M",   2);
-    growth_input_   = make_spin("GROWTH RATE",       -50,    100,    8.0,    " %",   2);
-    terminal_input_ = make_spin("TERMINAL GROWTH",     0,     10,    2.5,    " %",   2);
-    discount_input_ = make_spin("DISCOUNT RATE",       1,     30,   10.0,    " %",   2);
-    years_input_    = make_spin("PROJECTION YEARS",    5,     20,   10.0,    " yrs", 0);
-    shares_input_   = make_spin("SHARES O/S",       0.01, 999999,    1.0,    " M",   2);
+    fcf_input_      = make_spin("FREE CASH FLOW",   -999999, 999999, 0.0,   " M",   2);
+    growth_input_   = make_spin("GROWTH RATE",          -50,    100, 8.0,   " %",   2);
+    terminal_input_ = make_spin("TERMINAL GROWTH",        0,     10, 2.5,   " %",   2);
+    discount_input_ = make_spin("DISCOUNT RATE",          1,     30, 10.0,  " %",   2);
+    years_input_    = make_spin("PROJECTION YEARS",       5,     20, 10.0,  " yrs", 0);
+    shares_input_   = make_spin("SHARES O/S",          0.01, 999999, 1.0,   " M",   2);
 
     calc_btn_ = new QPushButton(tr("CALCULATE"));
     calc_btn_->setCursor(Qt::PointingHandCursor);
@@ -134,14 +123,13 @@ void EquityValuationTab::build_dcf_section(QVBoxLayout* parent) {
     form->addStretch();
     hl->addWidget(left);
 
-    // ── Right: results ────────────────────────────────────────────
     auto* right = new QWidget;
     auto* rl2   = new QVBoxLayout(right);
     rl2->setSpacing(8);
     rl2->setContentsMargins(0, 0, 0, 0);
 
     auto make_result_row = [&](const char* label_key, QLabel*& val_out,
-                                const QString& val_color = "") {
+                               const QString& val_color = "") {
         auto* row = new QWidget;
         auto* h   = new QHBoxLayout(row);
         h->setContentsMargins(0, 0, 0, 0);
@@ -163,9 +151,9 @@ void EquityValuationTab::build_dcf_section(QVBoxLayout* parent) {
         rl2->addWidget(row);
     };
 
-    make_result_row("INTRINSIC VALUE",   intrinsic_val_,     ui::colors::TEXT_PRIMARY());
-    make_result_row("CURRENT PRICE",     current_price_val_, ui::colors::TEXT_SECONDARY());
-    make_result_row("MARGIN OF SAFETY",  margin_val_,        ui::colors::TEXT_PRIMARY());
+    make_result_row("INTRINSIC VALUE",  intrinsic_val_,     ui::colors::TEXT_PRIMARY());
+    make_result_row("CURRENT PRICE",    current_price_val_, ui::colors::TEXT_SECONDARY());
+    make_result_row("MARGIN OF SAFETY", margin_val_,        ui::colors::TEXT_PRIMARY());
 
     verdict_badge_ = new QLabel;
     verdict_badge_->setAlignment(Qt::AlignCenter);
@@ -284,10 +272,6 @@ void EquityValuationTab::build_multiples_section(QVBoxLayout* parent) {
     parent->addWidget(box);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Public setters
-// ─────────────────────────────────────────────────────────────────────────────
-
 void EquityValuationTab::set_symbol(const QString& symbol) {
     if (symbol == current_symbol_) return;
     current_symbol_    = symbol;
@@ -302,8 +286,6 @@ void EquityValuationTab::set_stock_info(const services::equity::StockInfo& info)
     current_price_    = info.current_price;
     current_currency_ = info.currency;
     pre_fill_dcf_inputs();
-
-    // Show current price in results panel immediately
     if (current_price_val_)
         current_price_val_->setText(fmt_currency(current_price_));
 }
@@ -315,17 +297,13 @@ void EquityValuationTab::set_financials(const services::equity::FinancialsData& 
         scoring_note_->setVisible(false);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Pre-fill DCF from StockInfo
-// ─────────────────────────────────────────────────────────────────────────────
-
 void EquityValuationTab::pre_fill_dcf_inputs() {
     if (!fcf_input_) return;
 
     double fcf_m    = last_info_.free_cashflow / 1e6;
     double growth   = last_info_.earnings_growth * 100.0;
     double shares_m = last_info_.shares_outstanding / 1e6;
-    double wacc     = 4.5 + last_info_.beta * 5.5;  // CAPM approx
+    double wacc     = 4.5 + last_info_.beta * 5.5;
 
     if (std::isfinite(fcf_m))
         fcf_input_->setValue(fcf_m);
@@ -337,24 +315,18 @@ void EquityValuationTab::pre_fill_dcf_inputs() {
         discount_input_->setValue(wacc);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// CALCULATE slot
-// ─────────────────────────────────────────────────────────────────────────────
-
 void EquityValuationTab::on_calculate_clicked() {
     if (current_symbol_.isEmpty()) return;
 
-    // Validation: discount > terminal
     if (discount_input_->value() <= terminal_input_->value()) {
         if (margin_val_)
-            margin_val_->setText(tr("ERR: discount ≤ terminal"));
+            margin_val_->setText(tr("ERR: discount \xe2\x89\xa4 terminal"));
         return;
     }
 
     calc_btn_->setEnabled(false);
-    calc_btn_->setText(tr("CALCULATING…"));
+    calc_btn_->setText(tr("CALCULATING\xe2\x80\xa6"));
 
-    // ── 1. DCF ────────────────────────────────────────────────────
     QJsonObject dcf_body;
     dcf_body["free_cash_flow"]       = fcf_input_->value() * 1e6;
     dcf_body["growth_rate"]          = growth_input_->value() / 100.0;
@@ -369,26 +341,21 @@ void EquityValuationTab::on_calculate_clicked() {
         [self](mcp::ToolResult result) {
             if (!self) return;
             self->calc_btn_->setEnabled(true);
-            self->calc_btn_->setText(tr("CALCULATE"));
+            self->calc_btn_->setText(QCoreApplication::translate("EquityValuationTab", "CALCULATE"));
             if (!result.success) {
                 if (self->intrinsic_val_)
-                    self->intrinsic_val_->setText(tr("API error"));
+                    self->intrinsic_val_->setText(
+                        QCoreApplication::translate("EquityValuationTab", "API error"));
                 return;
             }
             self->display_dcf_result(result.data);
         });
 
-    // ── 2. Scoring (only if financials loaded) ─────────────────────
     if (financials_loaded_)
         run_scoring_models();
 
-    // ── 3. Multiples ──────────────────────────────────────────────
     run_multiples();
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Scoring models
-// ─────────────────────────────────────────────────────────────────────────────
 
 void EquityValuationTab::run_scoring_models() {
     const auto& bs = last_financials_.balance_sheet;
@@ -407,15 +374,14 @@ void EquityValuationTab::run_scoring_models() {
                                ? current_assets - current_liab
                                : get_stmt_val(bs, "Working Capital");
 
-    // ── Altman Z ─────────────────────────────────────────────────
     QJsonObject altman_body;
-    altman_body["working_capital"]    = working_capital;
-    altman_body["total_assets"]       = total_assets;
-    altman_body["retained_earnings"]  = retained_earnings;
-    altman_body["ebit"]               = ebit;
-    altman_body["market_cap"]         = last_info_.market_cap;
-    altman_body["total_liabilities"]  = total_liabilities;
-    altman_body["revenue"]            = revenue;
+    altman_body["working_capital"]   = working_capital;
+    altman_body["total_assets"]      = total_assets;
+    altman_body["retained_earnings"] = retained_earnings;
+    altman_body["ebit"]              = ebit;
+    altman_body["market_cap"]        = last_info_.market_cap;
+    altman_body["total_liabilities"] = total_liabilities;
+    altman_body["revenue"]           = revenue;
 
     QPointer<EquityValuationTab> self = this;
     services::QuantLibClient::instance().call(
@@ -425,27 +391,24 @@ void EquityValuationTab::run_scoring_models() {
             self->display_altman_result(r.data);
         });
 
-    // ── Piotroski F (needs two periods) ──────────────────────────
     if (is.size() >= 2 && bs.size() >= 2) {
         QJsonObject pio_body;
-        // Period 0 = most recent, period 1 = prior year
-        pio_body["net_income"]              = get_stmt_val(is, "Net Income");
-        pio_body["total_assets"]            = get_stmt_val(bs, "Total Assets");
-        pio_body["operating_cashflow"]      = get_stmt_val(cf, "Operating Cash Flow");
-        pio_body["long_term_debt"]          = get_stmt_val(bs, "Long Term Debt");
-        pio_body["current_ratio"]           = (current_liab > 0)
-                                              ? current_assets / current_liab : 0.0;
-        pio_body["shares_outstanding"]      = last_info_.shares_outstanding;
-        pio_body["gross_profit"]            = get_stmt_val(is, "Gross Profit");
-        pio_body["revenue"]                 = get_stmt_val(is, "Total Revenue");
-        // Prior year
-        pio_body["prev_total_assets"]       = get_stmt_val(bs, "Total Assets",    1);
-        pio_body["prev_long_term_debt"]     = get_stmt_val(bs, "Long Term Debt",  1);
-        pio_body["prev_current_assets"]     = get_stmt_val(bs, "Current Assets",  1);
-        pio_body["prev_current_liabilities"]= get_stmt_val(bs, "Current Liabilities", 1);
-        pio_body["prev_shares_outstanding"] = last_info_.shares_outstanding;
-        pio_body["prev_gross_profit"]       = get_stmt_val(is, "Gross Profit",    1);
-        pio_body["prev_revenue"]            = get_stmt_val(is, "Total Revenue",   1);
+        pio_body["net_income"]               = get_stmt_val(is, "Net Income");
+        pio_body["total_assets"]             = get_stmt_val(bs, "Total Assets");
+        pio_body["operating_cashflow"]       = get_stmt_val(cf, "Operating Cash Flow");
+        pio_body["long_term_debt"]           = get_stmt_val(bs, "Long Term Debt");
+        pio_body["current_ratio"]            = (current_liab > 0)
+                                               ? current_assets / current_liab : 0.0;
+        pio_body["shares_outstanding"]       = last_info_.shares_outstanding;
+        pio_body["gross_profit"]             = get_stmt_val(is, "Gross Profit");
+        pio_body["revenue"]                  = get_stmt_val(is, "Total Revenue");
+        pio_body["prev_total_assets"]        = get_stmt_val(bs, "Total Assets",         1);
+        pio_body["prev_long_term_debt"]      = get_stmt_val(bs, "Long Term Debt",       1);
+        pio_body["prev_current_assets"]      = get_stmt_val(bs, "Current Assets",       1);
+        pio_body["prev_current_liabilities"] = get_stmt_val(bs, "Current Liabilities",  1);
+        pio_body["prev_shares_outstanding"]  = last_info_.shares_outstanding;
+        pio_body["prev_gross_profit"]        = get_stmt_val(is, "Gross Profit",         1);
+        pio_body["prev_revenue"]             = get_stmt_val(is, "Total Revenue",        1);
 
         services::QuantLibClient::instance().call(
             "analysis/valuation/predictive/piotroski-f", pio_body,
@@ -455,26 +418,25 @@ void EquityValuationTab::run_scoring_models() {
             });
     }
 
-    // ── Beneish M ────────────────────────────────────────────────
     if (is.size() >= 2 && bs.size() >= 2) {
         QJsonObject ben_body;
-        ben_body["revenue"]               = get_stmt_val(is, "Total Revenue");
-        ben_body["prev_revenue"]          = get_stmt_val(is, "Total Revenue",  1);
-        ben_body["receivables"]           = get_stmt_val(bs, "Receivables");
-        ben_body["prev_receivables"]      = get_stmt_val(bs, "Receivables",    1);
-        ben_body["gross_profit"]          = get_stmt_val(is, "Gross Profit");
-        ben_body["prev_gross_profit"]     = get_stmt_val(is, "Gross Profit",   1);
-        ben_body["total_assets"]          = get_stmt_val(bs, "Total Assets");
-        ben_body["prev_total_assets"]     = get_stmt_val(bs, "Total Assets",   1);
-        ben_body["long_term_debt"]        = get_stmt_val(bs, "Long Term Debt");
-        ben_body["prev_long_term_debt"]   = get_stmt_val(bs, "Long Term Debt", 1);
-        ben_body["current_assets"]        = get_stmt_val(bs, "Current Assets");
-        ben_body["prev_current_assets"]   = get_stmt_val(bs, "Current Assets", 1);
-        ben_body["ppe"]                   = get_stmt_val(bs, "Net PPE");
-        ben_body["prev_ppe"]              = get_stmt_val(bs, "Net PPE",        1);
-        ben_body["net_income"]            = get_stmt_val(is, "Net Income");
-        ben_body["prev_net_income"]       = get_stmt_val(is, "Net Income",     1);
-        ben_body["operating_cashflow"]    = get_stmt_val(cf, "Operating Cash Flow");
+        ben_body["revenue"]             = get_stmt_val(is, "Total Revenue");
+        ben_body["prev_revenue"]        = get_stmt_val(is, "Total Revenue",  1);
+        ben_body["receivables"]         = get_stmt_val(bs, "Receivables");
+        ben_body["prev_receivables"]    = get_stmt_val(bs, "Receivables",    1);
+        ben_body["gross_profit"]        = get_stmt_val(is, "Gross Profit");
+        ben_body["prev_gross_profit"]   = get_stmt_val(is, "Gross Profit",   1);
+        ben_body["total_assets"]        = get_stmt_val(bs, "Total Assets");
+        ben_body["prev_total_assets"]   = get_stmt_val(bs, "Total Assets",   1);
+        ben_body["long_term_debt"]      = get_stmt_val(bs, "Long Term Debt");
+        ben_body["prev_long_term_debt"] = get_stmt_val(bs, "Long Term Debt", 1);
+        ben_body["current_assets"]      = get_stmt_val(bs, "Current Assets");
+        ben_body["prev_current_assets"] = get_stmt_val(bs, "Current Assets", 1);
+        ben_body["ppe"]                 = get_stmt_val(bs, "Net PPE");
+        ben_body["prev_ppe"]            = get_stmt_val(bs, "Net PPE",        1);
+        ben_body["net_income"]          = get_stmt_val(is, "Net Income");
+        ben_body["prev_net_income"]     = get_stmt_val(is, "Net Income",     1);
+        ben_body["operating_cashflow"]  = get_stmt_val(cf, "Operating Cash Flow");
 
         services::QuantLibClient::instance().call(
             "analysis/valuation/predictive/beneish-m", ben_body,
@@ -485,14 +447,7 @@ void EquityValuationTab::run_scoring_models() {
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Multiples
-// ─────────────────────────────────────────────────────────────────────────────
-
 void EquityValuationTab::run_multiples() {
-    // Use already-available StockInfo fields — no extra API call needed
-    // for EV/EBITDA, EV/Revenue, P/S. Graham Number needs EPS + book value.
-
     if (ev_ebitda_val_)
         ev_ebitda_val_->setText(last_info_.ev_to_ebitda > 0
             ? QString("%1x").arg(last_info_.ev_to_ebitda, 0, 'f', 1)
@@ -512,38 +467,27 @@ void EquityValuationTab::run_multiples() {
             : QStringLiteral("—"));
     }
 
-    // Graham Number = sqrt(22.5 * EPS * BookValue)
-    // EPS ≈ (market_cap / shares_outstanding) / pe_ratio  (approximate)
     if (graham_val_) {
-        double eps = (last_info_.pe_ratio > 0 && last_info_.current_price > 0)
-                     ? last_info_.current_price / last_info_.pe_ratio : 0.0;
-        double bv  = last_info_.book_value;
+        double eps    = (last_info_.pe_ratio > 0 && last_info_.current_price > 0)
+                        ? last_info_.current_price / last_info_.pe_ratio : 0.0;
+        double bv     = last_info_.book_value;
         double graham = (eps > 0 && bv > 0) ? std::sqrt(22.5 * eps * bv) : 0.0;
-        graham_val_->setText(graham > 0
-            ? fmt_currency(graham)
-            : QStringLiteral("—"));
+        graham_val_->setText(graham > 0 ? fmt_currency(graham) : QStringLiteral("—"));
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Display helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
 void EquityValuationTab::display_dcf_result(const QJsonValue& data) {
     auto obj = data.toObject();
-    // Try common response key names from QuantLib API
     double intrinsic = obj.value("intrinsic_value_per_share").toDouble(0.0);
-    if (intrinsic == 0.0)
-        intrinsic = obj.value("intrinsic_value").toDouble(0.0);
-    if (intrinsic == 0.0)
-        intrinsic = obj.value("value_per_share").toDouble(0.0);
+    if (intrinsic == 0.0) intrinsic = obj.value("intrinsic_value").toDouble(0.0);
+    if (intrinsic == 0.0) intrinsic = obj.value("value_per_share").toDouble(0.0);
 
     if (intrinsic_val_)
         intrinsic_val_->setText(intrinsic > 0 ? fmt_currency(intrinsic) : QStringLiteral("—"));
 
     if (current_price_ <= 0 || intrinsic <= 0) return;
 
-    double margin_pct = (intrinsic - current_price_) / current_price_ * 100.0;
+    double margin_pct   = (intrinsic - current_price_) / current_price_ * 100.0;
     QString margin_text = QString("%1%2%")
         .arg(margin_pct >= 0 ? "+" : "")
         .arg(margin_pct, 0, 'f', 1);
@@ -559,9 +503,9 @@ void EquityValuationTab::display_dcf_result(const QJsonValue& data) {
 
     if (verdict_badge_) {
         if (margin_pct > 20)
-            set_badge(verdict_badge_, tr("UNDERVALUED"), ui::colors::POSITIVE());
+            set_badge(verdict_badge_, tr("UNDERVALUED"),   ui::colors::POSITIVE());
         else if (margin_pct < -20)
-            set_badge(verdict_badge_, tr("OVERVALUED"),  ui::colors::NEGATIVE());
+            set_badge(verdict_badge_, tr("OVERVALUED"),    ui::colors::NEGATIVE());
         else
             set_badge(verdict_badge_, tr("FAIRLY VALUED"), ui::colors::AMBER());
     }
@@ -619,12 +563,8 @@ void EquityValuationTab::display_beneish_result(const QJsonValue& data) {
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Utility
-// ─────────────────────────────────────────────────────────────────────────────
-
 void EquityValuationTab::clear_results() {
-    auto reset = [](QLabel* l) { if (l) l->setText(QStringLiteral("—")); };
+    auto reset      = [](QLabel* l) { if (l) l->setText(QStringLiteral("—")); };
     auto clear_badge = [](QLabel* l) { if (l) l->setText(QString()); };
 
     reset(intrinsic_val_);
@@ -654,9 +594,9 @@ void EquityValuationTab::set_badge(QLabel* badge, const QString& text, const QSt
 
 QString EquityValuationTab::fmt_currency(double value) const {
     QString cs = QStringLiteral("$");
-    if (current_currency_ == QStringLiteral("INR"))  cs = QStringLiteral("₹");
-    else if (current_currency_ == QStringLiteral("EUR")) cs = QStringLiteral("€");
-    else if (current_currency_ == QStringLiteral("GBP")) cs = QStringLiteral("£");
+    if (current_currency_ == QStringLiteral("INR"))      cs = QStringLiteral("\xe2\x82\xb9");
+    else if (current_currency_ == QStringLiteral("EUR")) cs = QStringLiteral("\xe2\x82\xac");
+    else if (current_currency_ == QStringLiteral("GBP")) cs = QStringLiteral("\xc2\xa3");
     return QString("%1%2").arg(cs).arg(value, 0, 'f', 2);
 }
 
@@ -667,10 +607,6 @@ double EquityValuationTab::get_stmt_val(
     if (period_idx >= stmt.size()) return 0.0;
     return stmt[period_idx].second.value(key).toDouble(0.0);
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// i18n
-// ─────────────────────────────────────────────────────────────────────────────
 
 void EquityValuationTab::changeEvent(QEvent* e) {
     if (e->type() == QEvent::LanguageChange) {

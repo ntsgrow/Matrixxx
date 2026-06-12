@@ -46,6 +46,10 @@ class EquityResearchScreen : public QWidget, public IStatefulScreen, public IGro
     void on_quote_loaded(services::equity::QuoteData quote);
     void on_info_loaded(services::equity::StockInfo info);
     void on_tab_changed(int index);
+<<<<<<< Updated upstream
+=======
+    void on_trade_clicked(bool is_buy);
+>>>>>>> Stashed changes
     void on_download_csv_clicked();
     void on_financials_loaded(services::equity::FinancialsData data);
 
@@ -58,10 +62,20 @@ class EquityResearchScreen : public QWidget, public IStatefulScreen, public IGro
     void retranslateUi();
     void hub_subscribe_broker_quote();
     void hub_unsubscribe_broker_quote();
+<<<<<<< Updated upstream
 
     QLabel* title_label_  = nullptr;
     QLabel* symbol_label_ = nullptr;
     QLabel* hint_label_   = nullptr;
+=======
+    void update_trade_buttons();
+
+    QLabel*      title_label_  = nullptr;
+    QLabel*      symbol_label_ = nullptr;
+    QPushButton* buy_btn_      = nullptr;
+    QPushButton* sell_btn_     = nullptr;
+    QLabel*      hint_label_   = nullptr;
+>>>>>>> Stashed changes
 
     QLabel* sym_label_    = nullptr;
     QLabel* price_label_  = nullptr;
@@ -76,16 +90,28 @@ class EquityResearchScreen : public QWidget, public IStatefulScreen, public IGro
     EquityFinancialsTab* financials_tab_ = nullptr;
     EquityAnalysisTab*   analysis_tab_   = nullptr;
     EquityTechnicalsTab* technicals_tab_ = nullptr;
+<<<<<<< Updated upstream
     EquityTalippTab*     talipp_tab_     = nullptr;
+=======
+>>>>>>> Stashed changes
     EquityPeersTab*      peers_tab_      = nullptr;
     EquityNewsTab*       news_tab_       = nullptr;
     EquitySentimentTab*  sentiment_tab_  = nullptr;
     EquityValuationTab*  valuation_tab_  = nullptr;
 
+<<<<<<< Updated upstream
     QTimer*  refresh_timer_    = nullptr;
     QString  current_symbol_;
     QString  current_currency_;
     bool     hub_broker_active_ = false;
+=======
+    QTimer*  refresh_timer_     = nullptr;
+    QString  current_symbol_;
+    QString  current_currency_;
+    double   last_price_        = 0.0;
+    bool     hub_broker_active_ = false;
+
+>>>>>>> Stashed changes
     SymbolGroup link_group_ = SymbolGroup::None;
 };
 
